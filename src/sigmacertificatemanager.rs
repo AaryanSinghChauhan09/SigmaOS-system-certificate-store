@@ -3,7 +3,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 /// Certificate manager for SSL/TLS certificate management
-/// Inspired by Linux certificate tools (certbot, openssl) and PKI systems
+/// SigmaOS-native component
 #[derive(Debug, Clone)]
 pub struct CertificateManager {
     certificates: Vec<Certificate>,
