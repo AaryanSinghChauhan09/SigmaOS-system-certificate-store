@@ -1,164 +1,129 @@
-//! SigmaOS-system-certificate-store — CLI over the persistent store store.
-//!
-//! Commands:
-//!   store add <id> <name> [kind] [detail]
-//!   store list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEM_CERTIFICATE_STORE_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/system-certificate-store.db`.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-system-certificate-store — TLS trust store CLI.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use system_certificate_store::{Event, Store, SystemCertificateStore};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-system-certificate-store: {msg}");
-    ExitCode::FAILURE
-}
+use system_certificate_store as lib;
 
 fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-system-certificate-store [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 store add <id> <name> [kind] [detail]\n\
-         \x20 store list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
+    eprintln!("usage: sigmaos-system-certificate-store <cmd> [args]");
+    eprintln!("  list [--expiring N]   list certificates (N-day expiry filter)");
+    eprintln!("  show <name>           show one certificate");
+    eprintln!("  expiry                expiry report buckets");
+    eprintln!("  trust                 trust summary");
+    eprintln!("  conf                  show ca-certificates.conf entries");
     std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEM_CERTIFICATE_STORE_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/system-certificate-store.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/system-certificate-store.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("system-certificate-store.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.is_empty() {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match SystemCertificateStore::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "store" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_store(Store {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[0].as_str() {
+        "list" => {
+            let within: Option<i64> = args
+                .windows(2)
+                .find(|w| w[0] == "--expiring")
+                .and_then(|w| w[1].parse().ok());
+            let certs = lib::scan_store();
+            let mut shown = 0;
+            for c in &certs {
+                if let Some(d) = within {
+                    match c.days_left {
+                        Some(x) if x >= 0 && x <= d => {}
+                        _ => continue,
+                    }
                 }
-            }
-            Some("list") => {
-                for it in store.stores() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
+                shown += 1;
+                println!(
+                    "{:<16} {:<6} {:<6} {:>6}  {}",
+                    c.name,
+                    match c.trust {
+                        lib::Trust::Trusted => "trust",
+                        lib::Trust::Untrusted => "untrust",
+                        lib::Trust::Unlisted => "unlist",
                     },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+                    if c.local { "local" } else { "sys" },
+                    c.days_left
+                        .map(|d| format!("{d}d"))
+                        .unwrap_or_else(|| "?".into()),
+                    c.subject
+                );
+            }
+            eprintln!("{shown} certificates");
+            ExitCode::SUCCESS
+        }
+        "show" if args.len() == 2 => {
+            let certs = lib::scan_store();
+            match certs
+                .iter()
+                .find(|c| c.name == args[1] || c.subject.contains(&args[1]))
+            {
+                Some(c) => {
+                    println!("name:     {}", c.name);
+                    println!("subject:  {}", c.subject);
+                    println!("issuer:   {}", c.issuer);
+                    println!("sha256:   {}", c.sha256);
+                    println!(
+                        "expires:  {:?} ({} days)",
+                        c.not_after,
+                        c.days_left
+                            .map(|d| d.to_string())
+                            .unwrap_or_else(|| "?".into())
+                    );
+                    println!(
+                        "trust:    {:?}{}",
+                        c.trust,
+                        if c.local { " (local)" } else { "" }
+                    );
+                    println!("path:     {}", c.path.display());
+                    ExitCode::SUCCESS
+                }
+                None => {
+                    eprintln!("certificate not found");
+                    ExitCode::FAILURE
                 }
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
+        }
+        "expiry" => {
+            let r = lib::expiry_report(&lib::scan_store());
+            println!("expired:        {}", r.expired.len());
+            for s in r.expired.iter().take(10) {
+                println!("  EXPIRED  {s}");
+            }
+            println!("expiring <=30d: {}", r.expiring_30d.len());
+            for s in r.expiring_30d.iter().take(10) {
+                println!("  <30d     {s}");
+            }
+            println!("expiring <=90d: {}", r.expiring_90d.len());
+            println!("valid >90d:     {}", r.valid);
+            println!("unknown expiry: {}", r.unknown);
+            ExitCode::SUCCESS
+        }
+        "trust" => {
+            let (t, u, un) = lib::trust_summary(&lib::scan_store());
+            println!("trusted:   {t}");
+            println!("untrusted: {u}");
+            println!("unlisted:  {un}");
+            ExitCode::SUCCESS
+        }
+        "conf" => {
+            let p = lib::ca_conf();
+            match std::fs::read_to_string(&p) {
+                Ok(t) => {
+                    let m = lib::parse_ca_conf(&t);
+                    println!("# {} entries from {}", m.len(), p.display());
+                    for (k, v) in &m {
+                        println!("{k:<50} {v:?}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error reading {}: {e}", p.display());
+                    ExitCode::FAILURE
                 }
             }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("stores: {}", store.store_count());
-            println!("events: {}", store.event_count());
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
