@@ -393,3 +393,4 @@ mod tests {
         assert_eq!(trust_summary(&certs), (2, 1, 1));
     }
 }
+pub mod sigmacertificatemanager;
