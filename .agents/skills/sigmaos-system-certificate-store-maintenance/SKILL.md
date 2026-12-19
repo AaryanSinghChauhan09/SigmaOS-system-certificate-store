@@ -1,6 +1,6 @@
 ---
 name: sigmaos-system-certificate-store-maintenance
-description: Maintain SigmaOS-system-certificate-store (system): System Certificate Store
+description: "Maintain SigmaOS-system-certificate-store (system): System Certificate Store"
 ---
 
 # SigmaOS-system-certificate-store Maintenance & Parity Skill
