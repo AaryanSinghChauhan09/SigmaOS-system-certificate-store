@@ -7,7 +7,7 @@ description = "System Certificate Store"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-system-certificate-store"]
 depends_on = []
 
 [maturity]
