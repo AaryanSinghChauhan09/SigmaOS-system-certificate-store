@@ -1,6 +1,6 @@
 # SigmaOS-system-certificate-store Component Wiki
 
-System Certificate Store
+TLS trust store inspection.
 
 ## Component contract
 

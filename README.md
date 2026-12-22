@@ -1,6 +1,6 @@
 # SigmaOS-system-certificate-store
 
-- **Description:** System Certificate Store
+- **Description:** TLS trust store inspection.
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 3 source file(s), ~860 non-empty LOC
 - **Tests:** `tests/` present

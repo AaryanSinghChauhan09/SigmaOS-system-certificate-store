@@ -3,7 +3,7 @@ name = "SigmaOS-system-certificate-store"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "System Certificate Store"
+description = "TLS trust store inspection."
 upstream = []
 
 [contract]
