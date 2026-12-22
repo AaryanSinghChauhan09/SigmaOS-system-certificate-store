@@ -4,7 +4,7 @@ System Certificate Store
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-system-certificate-store`
 - **Maturity:** Implemented
 - **Language:** rust
 
