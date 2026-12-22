@@ -3,7 +3,7 @@ name = "SigmaOS-system-certificate-store"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS system-certificate-store component - security"
+description = "TLS trust store inspection."
 
 [lib]
 name = "system_certificate_store"
